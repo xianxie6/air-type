@@ -266,7 +266,7 @@ coat()
 const xian=makeXian(probes[2].tex)
 xian.position.set(0,0,heroZ)
 scene.add(xian)
-const actor=play(scene,camera,xian,letters,heroZ,floor,reduced)
+const actor=play(scene,camera,xian,letters,heroZ,floor,reduced,models)
 let moveUntil=0
 let orbit=false, radius=2.36, orbitY=1.005
 const focusButton=$('#focus')

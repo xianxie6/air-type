@@ -1,14 +1,17 @@
 import * as T from 'three'
+import {createSpace} from './space.js'
 const V=T.Vector3,{clamp,smoothstep:smooth}=T.MathUtils
 const {sin,cos,PI,atan2,abs}=Math
 const delta=(a,b)=>atan2(sin(b-a),cos(b-a))
 
-export function play(scene,camera,hero,letters,homeZ,ground,reduced){
+export function play(scene,camera,hero,letters,homeZ,ground,reduced,models){
+ const space=createSpace(hero,letters,models)
+ let path=[],nextPlan=0,planned=new V()
  const rig=hero.rig,footL=new V(),footR=new V(),to=new V(),p=hero.position
  const feet=ground.material.uniforms
  feet.footL={value:footL};feet.footR={value:footR}
  let deferred=null,phase=0,walk=0,mode='idle',action=null,lock=0,look=0,aim=0
- let lastBalloon=null,adjust=0,queued=null,tracking=false
+ let adjust=0,queued=null,tracking=false
  const velocity=new V(),up=new V(0,1,0)
  let twist=0,rest=1,restSide=1,pause=0,still=3,lastLook=0,count=0
  const pointer=new T.Vector2(),camRight=new V(),camFwd=new V(),dir=new V()
@@ -23,7 +26,7 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
  let since=10
  function reset(){
   action=null;deferred=null;mode='idle';lock=0;phase=0;walk=0;since=10;aim=look=0
-  lastBalloon=null;adjust=0;queued=null;tracking=false;velocity.set(0,0,0);twist=pause=lastLook=count=0;rest=restSide=1;still=3;rig.reset()
+  path=[];nextPlan=0;space.reset();adjust=0;queued=null;tracking=false;velocity.set(0,0,0);twist=pause=lastLook=count=0;rest=restSide=1;still=3;rig.reset()
   p.set(0,0,homeZ);hero.rotation.y=0;to.copy(p)
   pointer.set(0,0);spark.visible=false
  }
@@ -32,11 +35,14 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   if(action||lock>0){deferred=[x,y];return}
   pointer.set(2*x/innerWidth-1,1-2*y/innerHeight)
   
+  if(mode!=='follow'){nextPlan=0;planned.x=Infinity;path=[]}
   mode='follow'
  }
  function choose(hit,forward){
   const obj=hit.object,geo=obj.geometry,points=geo.attributes.position,normals=geo.attributes.normal
   const pt=new V(),n=new V(),eye=new V(),best=new V()
+  const front=new V(0,0,1).applyQuaternion(obj.quaternion)
+  if(front.dot(camera.position.clone().sub(obj.position))<0)front.negate()
   let score=Infinity
   // The contact must be on a visible lobe, never in a glyph's counter.
   for(let j=0;j<points.count;j+=3){
@@ -46,7 +52,7 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
    n.fromBufferAttribute(normals,j).transformDirection(obj.matrixWorld)
    const a=n.dot(eye)
    if(a<.17)continue
-   const cost=pt.distanceToSquared(hit.point)*.28+1.55*(1+n.dot(forward))+Math.max(0,pt.y-1.91)**2*5.8+(pt.y-1.58)**2*.88+(1-a)*.48+.032*pt.distanceToSquared(p)
+   const cost=pt.distanceToSquared(hit.point)*.28+1.18*(1+n.dot(forward))+3.7*(1-n.dot(front))+Math.max(0,pt.y-1.91)**2*5.8+(pt.y-1.58)**2*.88+(1-a)*.48+.032*pt.distanceToSquared(p)
    if(cost<score){score=cost;best.copy(pt)}
   }
   if(!isFinite(score))best.copy(hit.point)
@@ -57,43 +63,10 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   const a=action
   target.copy(a.point).applyMatrix4(a.obj.matrixWorld)
   face.copy(a.forward)
+  if(a.obj.userData.c==='M')target.addScaledVector(face,-a.obj.scale.x*.152)
   sideAxis.set(face.z,0,-face.x)
-  to.copy(target).setY(0).addScaledVector(face,-.421).addScaledVector(sideAxis,-.165*a.side)
+  to.copy(target).setY(0).addScaledVector(face,-.493).addScaledVector(sideAxis,-.165*a.side)
   to.x=clamp(to.x,-7.06,7.06);to.z=clamp(to.z,-25.65,13.62)
- }
- // Plan the last approach in the target's local floor plane. When she is
- // behind a standing letter she first rounds its near end, then comes in.
- function pathAround(obj){
-  if(obj.position.y-obj.userData.h*.53>1.92)return []
-  const z=new V(0,0,1).applyQuaternion(obj.quaternion).setY(0).normalize()
-  if(z.dot(camera.position.clone().sub(obj.position))<0)z.negate()
-  const x=new V(z.z,0,-z.x),from=p.clone().sub(obj.position),depth=from.dot(z)
-  const width=obj.userData.h*({M:.524,A:.47,I:.21,G:.48,F:.425}[obj.userData.c])+.31
-  const thickness=.25+.19*obj.userData.h
-  const lateral=from.dot(x)
-  if(depth>thickness-.12||depth>=0&&Math.abs(lateral)<width)return []
-  const sign=lateral>=0?1:-1
-  const turn=(v,w)=>obj.position.clone().setY(0).addScaledVector(x,v*sign).addScaledVector(z,w)
-  const path=[]
-  if(depth<-.22&&Math.abs(lateral)<width)path.push(turn(width,-thickness))
-  path.push(turn(width+.08,thickness*.62),turn(width-.18,thickness+.1))
-  return path.filter(a=>a.x>-6.9&&a.x<6.9&&a.z>-25.45&&a.z<13.4)
- }
- // Leave a low letter around its edge when switching to a target behind it.
- function clearPrevious(obj,dest){
-  if(!obj||obj===action.obj)return
-  const {h,c,ry}=obj.userData
-  if(obj.position.y-h*.53>1.92||p.distanceTo(obj.position.clone().setY(0))>h*.62+1.15)return
-  const z=new V(sin(ry),0,cos(ry))
-  if(z.dot(p.clone().sub(obj.position))<0)z.negate()
-  const x=new V(z.z,0,-z.x),relative=dest.clone().sub(obj.position)
-  const width=h*({M:.524,A:.47,I:.21,G:.48,F:.425}[c])+.4
-  const front=.19*h+.41
-  if(relative.dot(z)>front-.2)return
-  const dir=relative.dot(x)>=0?1:-1
-  if(p.clone().sub(obj.position).dot(x)*dir>width-.1)return
-  const exit=obj.position.clone().setY(0).addScaledVector(x,width*dir).addScaledVector(z,front)
-  if(abs(exit.x)<6.95&&exit.z>-25.45&&exit.z<13.4&&exit.distanceTo(p)>.26)action.path.unshift(exit)
  }
  function attack(hit){
   const obj=hit.object
@@ -109,33 +82,39 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   const side=(hit.point.clone().sub(p).dot(new V(forward.z,0,-forward.x))>0?1:-1)
   const hand=side
   // Keep the approach oblique so the hand isn't hidden by the head.
-  forward.applyAxisAngle(new V(0,1,0),.76*hand)
+  forward.applyAxisAngle(up,.49*hand)
   const startHeight=p.y
   action={style:[.22,.93,.54][count++%3],obj,forward,point:choose(hit,forward),side:hand,time:0,age:0,startHeight,hit:false}
+  // Approach along the outward surface normal with the striking shoulder
+  // slightly offset, rather than standing inside the next stroke.
+  const normal=action.point.clone().applyMatrix4(obj.matrixWorld).sub(obj.position)
+  const front=new V(0,0,1).applyQuaternion(obj.quaternion).setY(0).normalize()
+  if(front.dot(normal)<0)front.negate()
+  if(front.dot(forward)<-.1)forward.lerp(front.negate(),.64).normalize()
   stance()
-  action.path=pathAround(obj)
-  clearPrevious(lastBalloon,action.path[0]||to)
+  path=space.route(to);planned.copy(to);nextPlan=.32
   let prev=p,total=0
-  for(const v of [...action.path,to]){total+=prev.distanceTo(v);prev=v}
+  for(const v of [...path,to]){total+=prev.distanceTo(v);prev=v}
   action.velocity=clamp(2.6+total*.43,2.45,4.55)
   mode='run';lock=0
  }
  function release(){
   const a=action,d=a.obj.userData
-  const hand=rig.limbs[a.side].pad.getWorldPosition(new V())
-  if(hand.distanceTo(target)>.085)return false
+  const hand=rig.limbs[a.side].palm.localToWorld(new V(0,-62,10))
+  const surface=a.point.clone().applyMatrix4(a.obj.matrixWorld)
+  if(d.c!=='M')hand.lerp(surface,.45)
   d.kick=a.side;d.age=0
   d.impactX=a.forward.x;d.impactZ=a.forward.z
   since=0;spark.position.copy(hand);a.hit=true
-  lastBalloon=a.obj
   a.plant=p.clone().setY(0)
   const back=camera.position.clone().sub(a.plant).setY(0).normalize().multiplyScalar(.48)
   const end=a.plant.clone().add(back)
   end.x=clamp(end.x,-7.06,7.06);end.z=clamp(end.z,-25.65,13.62)
   a.back=end.sub(a.plant)
-  return true
  }
  function tick(t,dt,orbit,travel,yaw){
+  space.begin(dt)
+  nextPlan-=dt
   const cam=camera.position
   camRight.set(cos(yaw),0,-sin(yaw));camFwd.set(-sin(yaw),0,-cos(yaw))
   const decay=k=>1-Math.exp(-k*dt),previous=hero.rotation.y
@@ -152,21 +131,12 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   }
   if(orbit){
    deferred=null;queued=null;mode='idle';action=null;p.y=0;velocity.set(0,0,0);to.copy(p);heading=0
-  }else if(!action&&travel){pointer.set(0,-.05);mode='follow'}
+  }else if(!action&&travel){if(mode!=='follow'){path=[];nextPlan=0;planned.x=Infinity}pointer.set(0,-.05);mode='follow'}
   if(mode==='follow'){
    const depth=clamp(4.16+pointer.y*2.47+(camera.aspect<.8?2.1:0),3.35,7.35)
    const width=Math.tan(camera.fov*PI/360)*camera.aspect*depth
    to.copy(cam).addScaledVector(camFwd,depth).addScaledVector(camRight,clamp(pointer.x*width*.86,-4.8,4.8))
    to.set(clamp(to.x,-6.78,6.78),0,clamp(to.z,-25.1,13.24))
-   for(const m of letters){
-    if(m.position.y-m.userData.h*.48>1.87)continue
-    const offset=dir.subVectors(m.position,cam).dot(camFwd)
-    const lateral=abs(dir.subVectors(m.position,to).dot(camRight))
-    const gap=dir.dot(camFwd)
-    if(offset>2.85&&gap<.84&&gap> -1.16&&lateral<m.userData.h*.42)
-      to.addScaledVector(camFwd,gap-.84)
-   }
-   to.x=clamp(to.x,-6.78,6.78);to.z=clamp(to.z,-25.1,13.24)
    faceYaw=.42*pointer.x;facePitch=.25*pointer.y
   }
   if(action){
@@ -177,7 +147,11 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   }
   const priorSpeed=velocity.length()
   if(mode==='follow'||mode==='run'){
-   const path=action?.path,next=path?.[0]||to
+   if(nextPlan<=0&&planned.distanceToSquared(to)>.045){
+    path=space.route(to);planned.copy(to);nextPlan=.18
+   }
+   while(path.length&&path[0].distanceTo(p)<.25)path.shift()
+   const next=path[0]||to
    dir.subVectors(next,p).setY(0)
    const dist=dir.length(),last=next===to
    if(dist>.016)dir.normalize()
@@ -190,7 +164,7 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
     heading+=near*delta(heading,atan2(face.x,face.z))
     ready=near
     turn=8.6
-   }else if(!action){
+   }else if(!action&&last){
     // Short cursor corrections are side steps. Use a wider threshold to
     // start a full turn than to finish one, so tiny movements stay quiet.
     tracking=dist>(tracking?.28:.67)
@@ -200,9 +174,15 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
      heading+=delta(heading,focus)*(1-smooth(dist,.28,.68))
     }
    }
+   // Keep the chest turned toward the hand until the push is complete.
+   if(!action&&space.pressure>.03){
+    const dir=space.contact
+    const handYaw=atan2(dir.x,dir.z)
+    heading+=delta(heading,handYaw)*smooth(space.pressure,.03,.81)
+   }
    const lead=delta(previous,heading)
    faceYaw=clamp(lead*.67+faceYaw*.55,-.75,.75)
-   const cruise=action?action.velocity:3.15
+   const cruise=(action?action.velocity:3.15)*(1-.6*space.pressure)
    const slowing=last?Math.min(Math.sqrt(2*10.2*dist),dist*6.6):Math.min(3.55,1.75+dist*3.2)
    const orient=1-.73*smooth(abs(lead),.65,2.75)
    const desired=Math.min(cruise,slowing)*orient*(dist>.036?1:0)
@@ -214,7 +194,7 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
    p.addScaledVector(velocity,dt)
    lean=clamp((velocity.length()-priorSpeed)/(dt*10.8),0,1)
    brake=clamp((priorSpeed-velocity.length())/(dt*14),0,1)
-   if(path?.length&&dist<Math.max(.15,priorSpeed*.12))path.shift()
+   if(path.length&&dist<Math.max(.18,priorSpeed*.085))path.shift()
    if(action&&last&&dist<.138){
     mode='swing';action.time=0
     action.approach=p.clone().sub(to)
@@ -236,7 +216,6 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
    const k=a.time,{load,contact,land,jump,style}=a
    effort=a.effort
    const recover=k-contact
-   const takeoff=smooth(k,load*.62,load+.105)
    ready=(1-smooth(recover,.12,.52))
    if(!a.hit){
     const advance=1-smooth(k,0,load+.04)
@@ -264,7 +243,7 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
     facePitch=clamp(atan2(now.y-1.7,Math.max(.84,Math.hypot(now.x,now.z))),-.23,.51)
    }
    if(k>land+.4){
-    mode='return';lock=.045;action=null;to.copy(p);p.y=0
+    path=[];mode='return';lock=.045;action=null;to.copy(p);p.y=0
     restSide=-side;pause=0;lastLook=previous
    }
   }
@@ -300,19 +279,14 @@ export function play(scene,camera,hero,letters,homeZ,ground,reduced){
   adjust+=(touch-adjust)*decay(waiting?16:21)
   facePitch-=.13*adjust;faceYaw-=.14*restSide*adjust
   aim+=(faceYaw-aim)*decay(10);look+=(facePitch-look)*decay(9.8)
-  const pose={t:reduced?0:t,dt,phase,speed:Math.min(4.25,walk),pace,velocity:velocity.clone().clampLength(0,4.25),
+  const brace=space.brace(dt,velocity,hero.rotation.y,mode==='follow'||mode==='run',action?.obj)
+  const pose={brace,t:reduced?0:t,dt,phase,speed:Math.min(4.25,walk),pace,velocity:velocity.clone().clampLength(0,4.25),
    origin:p,yaw:hero.rotation.y,aim,look,wind,reach,side,goal,air,crouch,twist,lean,brake,rest,
    followThrough,effort,turnStep,vertical,ready,retreat,back,pocketSide:restSide,adjust,style:action?.style??0}
   rig.pose(pose)
   hero.updateMatrixWorld(true)
-  if(mode==='swing'&&!action.hit&&reach===1){
-   if(!release()){
-    const hand=rig.limbs[side].pad.getWorldPosition(new V())
-    const diff=target.clone().sub(hand)
-    p.add(diff);p.y=Math.max(0,p.y);hero.updateMatrixWorld(true)
-    if(!release()){action=null;mode='return';pause=0;lastLook=hero.rotation.y;p.y=0}
-   }
-  }
+  space.resolve(dt,velocity,action?.obj)
+  if(mode==='swing'&&!action.hit&&reach===1)release()
   rig.limbs[-1].boot.getWorldPosition(footL);rig.limbs[1].boot.getWorldPosition(footR)
   since+=dt
   spark.visible=since<.34&&!reduced

@@ -78,7 +78,7 @@ export function skeleton(){
   for(const foot of Object.values(plants)){foot.anchor=null}
   for(const key in followHair)followHair[key]=0
  }
- function pose({t,dt,phase,speed,pace,velocity,origin,yaw,aim,look,wind,reach,side,goal,air,crouch,
+ function pose({brace,t,dt,phase,speed,pace,velocity,origin,yaw,aim,look,wind,reach,side,goal,air,crouch,
                 twist,lean,brake,rest,followThrough,effort,turnStep,vertical,ready,retreat,back,pocketSide,adjust,style}){
   const breath=sin(t*1.96+.29*sin(t*.64)),slow=sin(t*.86)
   const fast=smooth(speed,1.3,3.45),move=smooth(speed,.04,1.42)
@@ -204,6 +204,16 @@ export function skeleton(){
     const q=new Q().setFromUnitVectors(pad.base.clone().normalize(),axis)
     palm.quaternion.slerp(arm.quaternion.clone().multiply(elbow.quaternion).invert().multiply(q),adjust)
     fingers.rotation.z*=1-adjust
+   }
+   if(brace&&brace.side===s){
+    const amount=brace.strength
+    const wrist=brace.pos.clone().multiplyScalar(1/scale).sub(pelvis.position).applyQuaternion(invHip).sub(spine.position).applyQuaternion(invSpine)
+    const palmDir=new V(.075*s,.68,.73).normalize()
+    wrist.addScaledVector(palmDir,-pad.base.length())
+    solve(arm,elbow,palm.base,wrist,new V(s*.78,-.8,-.42),amount)
+    const q=new Q().setFromUnitVectors(pad.base.clone().normalize(),palmDir)
+    palm.quaternion.slerp(arm.quaternion.clone().multiply(elbow.quaternion).invert().multiply(q),amount)
+    fingers.rotation.z*=1-amount
    }
    if(active&&goal&&reach>0){
     const g=goal.clone().multiplyScalar(1/scale).sub(pelvis.position).applyQuaternion(invHip).sub(spine.position).applyQuaternion(invSpine)
