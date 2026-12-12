@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>气球字展厅 · Air Type</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;overscroll-behavior:none;background:#ece8e4;font:500 13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:white;user-select:none;-webkit-user-select:none}
+canvas{display:block;touch-action:none;cursor:grab;outline:none}canvas:active{cursor:grabbing}
+#load{position:fixed;inset:0;background:#f3f2ef;color:#313337;display:grid;place-content:center;text-align:center;z-index:2;letter-spacing:2px}
+#load strong{font:900 38px/1.8 Helvetica,Arial,sans-serif;letter-spacing:-2.7px}
+nav,#hint{position:fixed;bottom:max(22px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:5px;transition:opacity .4s}
+nav{right:22px}#hint{left:22px;pointer-events:none;gap:17px;padding:0 16px;letter-spacing:.4px;height:40px}
+button,#hint{border:1px solid #ffffff52;background:#17162087;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-radius:30px;box-shadow:0 3px 14px #0001}
+button{width:41px;height:41px;color:white;cursor:pointer;display:grid;place-items:center}button:hover,button:focus-visible{background:#171620d4;outline:1px solid white}
+svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;width:19px;height:19px}
+span{display:flex;align-items:center;gap:6px}.touch{display:none}
+.quiet #hint,.clean nav,.clean #hint{opacity:0;pointer-events:none}
+@media(pointer:coarse),(max-width:760px){#hint{left:10px;gap:10px;font-size:11px;padding:0 12px}nav{right:10px}.desk{display:none}.touch{display:flex}}
+@media(max-width:410px){#hint svg{display:none}}
+@media(max-width:350px){#hint{bottom:75px}}
+#focus[aria-pressed=true]{color:#34254f;background:#eee4ff}
+@media(max-width:520px){#hint{bottom:76px}nav{bottom:18px}}
+</style></head>
+<body>
+<div id="load"><strong>AIR TYPE</strong>正在布置展厅…</div>
+<canvas aria-label="气球字三维展厅，拖动环顾，滚轮或双指移动，按方向键或 WASD 行走，R 复位，H 隐藏操作栏" tabindex="0"></canvas>
+<div id="hint">
+<span class="desk">鼠标引路</span>
+<span><svg viewBox="0 0 24 24"><path d="M3 12h18m-4-4 4 4-4 4M7 8l-4 4 4 4M12 3v18m-4-4 4 4 4-4M8 7l4-4 4 4"/></svg>拖动环顾</span>
+<span class="desk"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>滚轮 / WASD 漫游</span><span class="touch">双指前后</span><span>点气球让弦拍打</span>
+</div>
+<nav>
+<button id="focus" title="环绕查看弦 (C)" aria-label="环绕查看弦" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M5 20v-1a7 6.2 0 0 1 14 0v1Z"/></svg></button>
+<button id="home" title="回到入口 (R)" aria-label="回到入口"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.9 8M3 4v6h6"/><circle cx="12" cy="12" r="2"/></svg></button>
+<button id="help" title="操作提示" aria-label="操作提示"><svg viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.46c-1.6.94-2 1.5-2 3.4M12 19v.2"/></svg></button>
+<button id="full" title="全屏 (F)" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</nav>
+<script>window.addEventListener('error',()=>{document.querySelector('#load').innerText='请在支持 WebGL 2 的浏览器中打开，并启用硬件加速'})</script>
+<script>/* bundle */</script></body></html>
